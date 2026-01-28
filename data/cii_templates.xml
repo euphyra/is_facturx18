@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+        <!-- 
+        Hérite du template account_invoice_partner_facturx_export_22 
+        pour ajouter URIUniversalCommunication (Seller.ElectronicAddress)
+        L'ordre XSD Factur-X Extended est:
+          1. Name
+          2. SpecifiedLegalOrganization
+          3. DefinedTradeContact
+          4. PostalTradeAddress
+          5. URIUniversalCommunication (doit être ICI)
+          6. SpecifiedTaxRegistration
+        -->
+        <template id="account_invoice_partner_facturx_export_22_electronic_address" 
+                  inherit_id="account_edi_ubl_cii.account_invoice_partner_facturx_export_22">
+            
+            <!-- Ajouter URIUniversalCommunication APRES PostalTradeAddress -->
+            <xpath expr="//t[@t-call='account_edi_ubl_cii.account_invoice_address_facturx_export_22']" position="after">
+                <t xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100">
+                    <ram:URIUniversalCommunication t-if="partner.peppol_endpoint and partner.peppol_eas">
+                        <ram:URIID t-att-schemeID="partner.peppol_eas"
+                                   t-out="partner.peppol_endpoint"/>
+                    </ram:URIUniversalCommunication>
+                </t>
+            </xpath>
+        </template>
+
+    </data>
+</odoo>

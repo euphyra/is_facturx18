@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Afficher clairement les champs peppol_eas et peppol_endpoint -->
+    <record id="view_partner_property_form_electronic_address" model="ir.ui.view">
+        <field name="name">res.partner.property.form.electronic.address</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="account.view_partner_property_form"/>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@id='invoice_send_settings']" position="inside">
+                <label for="peppol_eas" string="Adresse électronique"/>
+                <div class="o_row">
+                    <field name="peppol_eas"
+                           placeholder="Schéma EAS"
+                           nolabel="1"
+                           class="oe_inline"
+                           options="{'no_open': True}"/>
+                    <field name="peppol_endpoint" 
+                           nolabel="1" 
+                           placeholder="Identifiant (SIRET, email...)"
+                           class="oe_inline"/>
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>
