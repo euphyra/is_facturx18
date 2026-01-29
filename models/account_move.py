@@ -398,13 +398,19 @@ class AccountMove(models.Model):
         trade_delivery = etree.SubElement(supply_chain, RAM + 'ApplicableHeaderTradeDelivery')
         
         # ShipToTradeParty - Version simplifiée pour EN16931 (sans DefinedTradeContact ni URIUniversalCommunication)
-        ship_to = invoice.partner_shipping_id if hasattr(invoice, 'partner_shipping_id') and invoice.partner_shipping_id else invoice.commercial_partner_id
+        ship_to = invoice.commercial_partner_id
+        if hasattr(invoice, 'partner_shipping_id') and invoice.partner_shipping_id and invoice.partner_shipping_id.id:
+            ship_to = invoice.partner_shipping_id
+        
         ship_to_party = etree.SubElement(trade_delivery, RAM + 'ShipToTradeParty')
         
         ship_to_name = etree.SubElement(ship_to_party, RAM + 'Name')
-        ship_to_name.text = ship_to.display_name
+        ship_to_name.text = ship_to.display_name or ship_to.name or 'Client'
         
-        # Adresse postale uniquement (pas de DefinedTradeContact ni URIUniversalCommunication)
+        # Adresse postale - OBLIGATOIRE: CountryID doit être présent (BR-57)
+        # On ne crée PostalTradeAddress que si on a un pays, sinon on utilise FR par défaut
+        ship_to_country_code = ship_to.country_id.code if ship_to.country_id else 'FR'
+        
         ship_to_address = etree.SubElement(ship_to_party, RAM + 'PostalTradeAddress')
         if ship_to.zip:
             ship_to_zip = etree.SubElement(ship_to_address, RAM + 'PostcodeCode')
@@ -418,9 +424,9 @@ class AccountMove(models.Model):
         if ship_to.city:
             ship_to_city = etree.SubElement(ship_to_address, RAM + 'CityName')
             ship_to_city.text = ship_to.city
-        if ship_to.country_id:
-            ship_to_country = etree.SubElement(ship_to_address, RAM + 'CountryID')
-            ship_to_country.text = ship_to.country_id.code
+        # CountryID est OBLIGATOIRE dans PostalTradeAddress (BR-57)
+        ship_to_country = etree.SubElement(ship_to_address, RAM + 'CountryID')
+        ship_to_country.text = ship_to_country_code
         
         # ActualDeliverySupplyChainEvent
         if invoice.invoice_date:
@@ -794,11 +800,118 @@ class AccountMove(models.Model):
         
         # Générer le PDF Factur-X conforme PDF/A-3 avec le XML intégré
         lang = self.partner_id.lang.replace('_', '-') if self.partner_id.lang else 'fr-FR'
-        pdf_facturx = generate_from_binary(
+        
+        try:
+            # Essayer avec la méthode standard
+            pdf_facturx = generate_from_binary(
+                pdf_content,
+                xml_content,
+                flavor='factur-x',
+                level='en16931',  # Profil EN16931 (conforme)
+                check_xsd=False,
+                pdf_metadata={
+                    'author': self.company_id.name,
+                    'keywords': f"Factur-X, EN16931, Invoice, {self.name}",
+                    'title': f"Facture {self.name}",
+                    'subject': f"Facture {self.name} - {self.partner_id.name}",
+                },
+                lang=lang,
+                output_pdf_file=None,  # Retourner les bytes directement
+            )
+        except Exception as e:
+            _logger.warning("Erreur avec generate_from_binary standard, essai avec options réduites: %s", e)
+            # Essayer sans les métadonnées qui peuvent causer des problèmes
+            pdf_facturx = generate_from_binary(
+                pdf_content,
+                xml_content,
+                flavor='factur-x',
+                level='en16931',
+                check_xsd=False,
+            )
+        
+        filename = f"{self.name.replace('/', '_')}_superpdp.pdf"
+        return self._create_attachment(pdf_facturx, filename, 'application/pdf')
+
+    def action_generate_superpdp_pdf_ghostscript(self):
+        """Génère le PDF Factur-X EN16931 avec une meilleure conformité PDF/A-3.
+        
+        Utilise pikepdf pour une meilleure gestion du PDF/A-3 avec XML intégré.
+        """
+        self.ensure_one()
+        
+        if not FACTURX_LIB_AVAILABLE:
+            raise models.ValidationError(
+                "La bibliothèque 'facturx' n'est pas installée.\n"
+                "Installez-la avec: pip install facturx"
+            )
+        
+        # Vérifier si pikepdf est disponible
+        try:
+            import pikepdf
+            PIKEPDF_AVAILABLE = True
+        except ImportError:
+            PIKEPDF_AVAILABLE = False
+            _logger.warning("pikepdf non disponible, utilisation de facturx standard")
+        
+        # Générer le XML SuperPDP conforme EN16931
+        xml_content, xml_filename = self._generate_superpdp_xml()
+        
+        _logger.info("=== Génération PDF Factur-X SuperPDP (PDF/A-3) pour la facture %s ===", self.name)
+        
+        # Générer le PDF via le rapport standard
+        report = self.env.ref('account.account_invoices')
+        pdf_content, _ = report.with_context(force_report_rendering=True)._render_qweb_pdf(
+            report.report_name, res_ids=self.ids
+        )
+        
+        if PIKEPDF_AVAILABLE:
+            # Méthode avec pikepdf pour un meilleur contrôle du PDF/A-3
+            pdf_facturx = self._create_facturx_with_pikepdf(pdf_content, xml_content)
+        else:
+            # Fallback sur facturx standard
+            lang = self.partner_id.lang.replace('_', '-') if self.partner_id.lang else 'fr-FR'
+            pdf_facturx = generate_from_binary(
+                pdf_content,
+                xml_content,
+                flavor='factur-x',
+                level='en16931',
+                check_xsd=False,
+                pdf_metadata={
+                    'author': self.company_id.name,
+                    'keywords': f"Factur-X, EN16931, Invoice, {self.name}",
+                    'title': f"Facture {self.name}",
+                    'subject': f"Facture {self.name} - {self.partner_id.name}",
+                },
+                lang=lang,
+            )
+        
+        filename = f"{self.name.replace('/', '_')}_superpdp_pdfa.pdf"
+        return self._create_attachment(pdf_facturx, filename, 'application/pdf')
+
+    def _create_facturx_with_pikepdf(self, pdf_content, xml_content):
+        """Crée un PDF Factur-X en utilisant pikepdf pour un meilleur contrôle PDF/A-3.
+        
+        Args:
+            pdf_content: bytes du PDF source
+            xml_content: bytes du XML Factur-X
+            
+        Returns:
+            bytes: PDF Factur-X conforme
+        """
+        import pikepdf
+        import tempfile
+        import os
+        from datetime import datetime
+        from io import BytesIO
+        
+        # D'abord, utiliser facturx pour créer le PDF avec XML intégré
+        lang = self.partner_id.lang.replace('_', '-') if self.partner_id.lang else 'fr-FR'
+        
+        pdf_with_xml = generate_from_binary(
             pdf_content,
             xml_content,
             flavor='factur-x',
-            level='en16931',  # Profil EN16931 (conforme)
+            level='en16931',
             check_xsd=False,
             pdf_metadata={
                 'author': self.company_id.name,
@@ -809,6 +922,29 @@ class AccountMove(models.Model):
             lang=lang,
         )
         
-        filename = f"{self.name.replace('/', '_')}_superpdp.pdf"
-        return self._create_attachment(pdf_facturx, filename, 'application/pdf')
+        # Ouvrir avec pikepdf pour optimiser et corriger les problèmes PDF/A
+        try:
+            with pikepdf.open(BytesIO(pdf_with_xml)) as pdf:
+                # Définir les métadonnées PDF/A
+                with pdf.open_metadata() as meta:
+                    meta['dc:title'] = f"Facture {self.name}"
+                    meta['dc:creator'] = [self.company_id.name]
+                    meta['dc:description'] = f"Facture {self.name} - {self.partner_id.name}"
+                    meta['pdf:Producer'] = 'Odoo / pikepdf / facturx'
+                    meta['xmp:CreatorTool'] = 'Odoo ERP'
+                    meta['xmp:CreateDate'] = datetime.now().isoformat()
+                    meta['xmp:ModifyDate'] = datetime.now().isoformat()
+                
+                # Sauvegarder avec optimisation
+                output = BytesIO()
+                pdf.save(
+                    output,
+                    linearize=True,  # Optimisation pour le web
+                    compress_streams=True,
+                )
+                return output.getvalue()
+                
+        except Exception as e:
+            _logger.warning("Erreur pikepdf, retour au PDF facturx standard: %s", e)
+            return pdf_with_xml
 
