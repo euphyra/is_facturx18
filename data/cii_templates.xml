@@ -2,15 +2,71 @@
 <odoo>
     <data>
         <!-- 
-        Hérite du template account_invoice_partner_facturx_export_22 
-        pour ajouter URIUniversalCommunication (Seller.ElectronicAddress)
+        =====================================================================
+        1. Ajout de BusinessProcessSpecifiedDocumentContextParameter
+        Requis par les plateformes PDP (ex: superpdp.tech, Chorus Pro)
+        =====================================================================
+        -->
+        <template id="account_invoice_facturx_export_22_business_process" 
+                  inherit_id="account_edi_ubl_cii.account_invoice_facturx_export_22">
+            
+            <!-- Ajouter BusinessProcessSpecifiedDocumentContextParameter AVANT GuidelineSpecifiedDocumentContextParameter -->
+            <xpath expr="//*[local-name()='ExchangedDocumentContext']/*[local-name()='GuidelineSpecifiedDocumentContextParameter']" position="before">
+                <ram:BusinessProcessSpecifiedDocumentContextParameter 
+                    xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100">
+                    <ram:ID>M1</ram:ID>
+                </ram:BusinessProcessSpecifiedDocumentContextParameter>
+            </xpath>
+        </template>
+
+        <!-- 
+        =====================================================================
+        2. Ajout de GlobalID pour le vendeur (SellerTradeParty)
+        Requis par les plateformes PDP avec schemeID="0225"
+        =====================================================================
+        -->
+        <template id="account_invoice_facturx_export_22_seller_global_id" 
+                  inherit_id="account_edi_ubl_cii.account_invoice_facturx_export_22">
+            
+            <!-- Ajouter GlobalID au début de SellerTradeParty, avant le t-call -->
+            <xpath expr="//*[local-name()='SellerTradeParty']/t[@t-call='account_edi_ubl_cii.account_invoice_partner_facturx_export_22']" position="before">
+                <ram:GlobalID xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100"
+                    t-if="record.company_id.partner_id.peppol_endpoint and record.company_id.partner_id.peppol_eas"
+                    t-att-schemeID="record.company_id.partner_id.peppol_eas"
+                    t-out="record.company_id.partner_id.peppol_endpoint"/>
+            </xpath>
+        </template>
+
+        <!-- 
+        =====================================================================
+        3. Ajout de GlobalID pour l'acheteur (BuyerTradeParty)
+        Requis par les plateformes PDP avec schemeID="0225"
+        =====================================================================
+        -->
+        <template id="account_invoice_facturx_export_22_buyer_global_id" 
+                  inherit_id="account_edi_ubl_cii.account_invoice_facturx_export_22">
+            
+            <!-- Ajouter GlobalID au début de BuyerTradeParty, avant le t-call -->
+            <xpath expr="//*[local-name()='BuyerTradeParty']/t[@t-call='account_edi_ubl_cii.account_invoice_partner_facturx_export_22']" position="before">
+                <ram:GlobalID xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100"
+                    t-if="record.partner_id.peppol_endpoint and record.partner_id.peppol_eas"
+                    t-att-schemeID="record.partner_id.peppol_eas"
+                    t-out="record.partner_id.peppol_endpoint"/>
+            </xpath>
+        </template>
+
+        <!-- 
+        =====================================================================
+        4. Ajout de URIUniversalCommunication (Seller/Buyer Electronic Address)
         L'ordre XSD Factur-X Extended est:
-          1. Name
-          2. SpecifiedLegalOrganization
-          3. DefinedTradeContact
-          4. PostalTradeAddress
-          5. URIUniversalCommunication (doit être ICI)
-          6. SpecifiedTaxRegistration
+          1. GlobalID (ajouté ci-dessus)
+          2. Name
+          3. SpecifiedLegalOrganization
+          4. DefinedTradeContact
+          5. PostalTradeAddress
+          6. URIUniversalCommunication (doit être ICI)
+          7. SpecifiedTaxRegistration
+        =====================================================================
         -->
         <template id="account_invoice_partner_facturx_export_22_electronic_address" 
                   inherit_id="account_edi_ubl_cii.account_invoice_partner_facturx_export_22">

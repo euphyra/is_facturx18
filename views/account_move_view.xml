@@ -9,8 +9,23 @@
                 <xpath expr="//button[@name='action_register_payment']" position="after">
                     <button name="action_generate_facturx_pdf" 
                             type="object" 
-                            string="Générer Factur-X" 
+                            string="Factur-X (PDF)" 
+                            class="btn-secondary"
+                            invisible="state != 'posted' or move_type not in ('out_invoice', 'out_refund')"/>
+                    <button name="action_generate_ubl_xml" 
+                            type="object" 
+                            string="UBL BIS3 (XML)" 
                             class="btn-primary"
+                            invisible="state != 'posted' or move_type not in ('out_invoice', 'out_refund')"/>
+                    <button name="action_generate_superpdp_xml" 
+                            type="object" 
+                            string="SuperPDP (XML)" 
+                            class="btn-secondary"
+                            invisible="state != 'posted' or move_type not in ('out_invoice', 'out_refund')"/>
+                    <button name="action_generate_superpdp_pdf" 
+                            type="object" 
+                            string="Factur-X SuperPDP" 
+                            class="btn-success"
                             invisible="state != 'posted' or move_type not in ('out_invoice', 'out_refund')"/>
                 </xpath>
              </field>
