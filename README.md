@@ -134,7 +134,7 @@ facturx-pdfextractxml facture.pdf facture.xml
 - **Validateur Factur-X** : https://services.fnfe-mpe.org
 - **Ecosio** : https://ecosio.com/en/peppol-and-xml-document-validator/
 - **SuperPDP** : https://www.superpdp.tech/outils/validateur-facture-electronique/
-- https://facturxapi.com
+- **FacturX API** : https://facturxapi.com — moteur de validation et de réparation Factur-X EN16931 (Schematron + XSD, conversion PDF → PDF/A-3, extraction structurée), intégrable en REST
 
 ## Dépannage
 
